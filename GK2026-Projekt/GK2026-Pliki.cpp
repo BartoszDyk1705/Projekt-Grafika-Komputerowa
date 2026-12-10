@@ -39,7 +39,7 @@ void zapiszPlik() {
     Uint8 ileBitow = 24;
     char identyfikator[] = "DG";
 
-    cout << "Zapisywanie'obrazRGB.bin' uzywajac metody write()" << endl;
+    cout << "Zapisywanie 'obrazRGB.bin' uzywajac metody write()" << endl;
     ofstream wyjscie("obrazRGB.bin", ios::binary);
 
     wyjscie.write((char*)&identyfikator, sizeof(char) * 2);
@@ -97,7 +97,7 @@ void zapiszPlik8() {
     Uint8 ileBitow = 8;
     char identyfikator[] = "DG";
 
-    cout << "Zapisywanie plik 'obraz8.bin' uzywajac metody write()" << endl;
+    cout << "Zapisywanie pliku 'obraz8.bin' uzywajac metody write()" << endl;
     ofstream wyjscie("obraz8.bin", ios::binary);
 
     wyjscie.write((char*)&identyfikator, sizeof(char) * 2);
@@ -150,16 +150,9 @@ void odczytajPlik8() {
     SDL_UpdateWindowSurface(window);
 }
 
-// Tryby:
-// 1 - obraz z narzucona paleta kolorowa (4-bit RRGB)
-// 2 - obraz z narzucona skala szarosci (4-bit, 16 odcieni)
-// 3 - obraz z paleta wykryta (maks. 16 kolorow)
-// 4 - obraz z dedykowana skala szarosci (MedianCut 4-bit)
-// 5 - obraz z dedykowana paleta kolorowa (MedianCut 4-bit)
 
 void zapiszPlik4(Uint8 tryb) {
     SDL_Color kolor;
-    Uint8 wartosc4bit = 0;
     Uint16 szerokoscObrazka = szerokosc / 2;
     Uint16 wysokoscObrazka = wysokosc / 2;
     Uint8 ileBitow = 4;
@@ -178,7 +171,7 @@ void zapiszPlik4(Uint8 tryb) {
         paletaMedianCut();
     }
 
-    cout << endl << "Zapisywanie pliku 'obraz4.bin' (4-bit, tryb: " << (int)tryb << ")..." << endl;
+    cout << endl << "Zapisywanie zoptymalizowanego pliku 'obraz4.bin' (4-bit, tryb: " << (int)tryb << ")..." << endl;
     ofstream wyjscie("obraz4.bin", ios::binary);
 
     wyjscie.write((char*)&identyfikator, sizeof(char) * 2);
@@ -201,31 +194,48 @@ void zapiszPlik4(Uint8 tryb) {
         }
     }
 
-    for (int y = 0; y < wysokoscObrazka; y++) {
-        for (int x = 0; x < szerokoscObrazka; x++) {
-            kolor = getPixel(x, y);
+    for (int xBase = 0; xBase < szerokoscObrazka; xBase += 8) {
+        for (int y = 0; y < wysokoscObrazka; y++) {
+            Uint8 blok8Pikseli[8];
 
-            switch (tryb) {
-                case 1: // Narzucona kolorowa 4-bit
-                    wartosc4bit = z24Kdo4K(kolor);
-                    break;
-                case 2: // Narzucona szara 4-bit
-                    wartosc4bit = z24Kdo4S(kolor);
-                    break;
-                case 3: // Paleta wykryta
-                    wartosc4bit = (Uint8)sprawdzKolor(kolor);
-                    break;
-                case 4: { // MedianCut skala szarosci
-                    Uint8 szary = 0.299 * kolor.r + 0.587 * kolor.g + 0.114 * kolor.b;
-                    wartosc4bit = (Uint8)znajdzSasiadaBW(szary);
-                    break;
+            for (int i = 0; i < 8; i++) {
+                kolor = getPixel(xBase + i, y);
+                Uint8 wartosc4bit = 0;
+
+                switch (tryb) {
+                    case 1: // Narzucona kolorowa 4-bit
+                        wartosc4bit = z24Kdo4K(kolor);
+                        break;
+                    case 2: // Narzucona szara 4-bit
+                        wartosc4bit = z24Kdo4S(kolor);
+                        break;
+                    case 3: // Paleta wykryta
+                        wartosc4bit = (Uint8)sprawdzKolor(kolor);
+                        break;
+                    case 4: { // MedianCut skala szarosci
+                        Uint8 szary = 0.299 * kolor.r + 0.587 * kolor.g + 0.114 * kolor.b;
+                        wartosc4bit = (Uint8)znajdzSasiadaBW(szary);
+                        break;
+                    }
+                    case 5: // MedianCut kolor
+                        wartosc4bit = (Uint8)znajdzSasiada(kolor);
+                        break;
                 }
-                case 5: // MedianCut kolor
-                    wartosc4bit = (Uint8)znajdzSasiada(kolor);
-                    break;
+
+                blok8Pikseli[i] = wartosc4bit & 0x0F;
             }
 
-            wyjscie.write((char*)&wartosc4bit, sizeof(Uint8));
+            Uint8 spakowaneBajty[4] = {0, 0, 0, 0};
+            for (int b = 0; b < 4; b++) {
+                Uint8 bajt = 0;
+                for (int i = 0; i < 8; i++) {
+                    Uint8 bit = (blok8Pikseli[i] >> b) & 1;
+                    bajt |= (bit << (7 - i));
+                }
+                spakowaneBajty[b] = bajt;
+            }
+
+            wyjscie.write((char*)spakowaneBajty, sizeof(Uint8) * 4);
         }
     }
 
@@ -235,7 +245,6 @@ void zapiszPlik4(Uint8 tryb) {
 
 void odczytajPlik4() {
     SDL_Color kolor;
-    Uint8 wartosc4bit = 0;
     Uint16 szerokoscObrazka = 0;
     Uint16 wysokoscObrazka = 0;
     Uint8 ileBitow = 0;
@@ -243,7 +252,7 @@ void odczytajPlik4() {
     char identyfikator[] = "  ";
     SDL_Color paletaOdczytana[16];
 
-    cout << endl << "Odczyt pliku 'obraz4.bin' uzywajac metody read()..." << endl;
+    cout << endl << "Odczyt zoptymalizowanego pliku 'obraz4.bin' uzywajac metody read()..." << endl;
     ifstream wejscie("obraz4.bin", ios::binary);
 
     if (!wejscie.is_open()) {
@@ -251,6 +260,7 @@ void odczytajPlik4() {
         return;
     }
 
+    // 1. Odczyt naglowka
     wejscie.read((char*)&identyfikator, sizeof(char) * 2);
     wejscie.read((char*)&szerokoscObrazka, sizeof(Uint16));
     wejscie.read((char*)&wysokoscObrazka, sizeof(Uint16));
@@ -277,19 +287,28 @@ void odczytajPlik4() {
         }
     }
 
-    for (int y = 0; y < wysokoscObrazka; y++) {
-        for (int x = 0; x < szerokoscObrazka; x++) {
-            wejscie.read((char*)&wartosc4bit, sizeof(Uint8));
+    for (int xBase = 0; xBase < szerokoscObrazka; xBase += 8) {
+        for (int y = 0; y < wysokoscObrazka; y++) {
+            Uint8 spakowaneBajty[4] = {0, 0, 0, 0};
+            wejscie.read((char*)spakowaneBajty, sizeof(Uint8) * 4);
 
-            if (tryb == 1) {
-                kolor = z4Kdo24K(wartosc4bit);
-            } else if (tryb == 2) {
-                kolor = z4Sdo24K(wartosc4bit);
-            } else {
-                kolor = paletaOdczytana[wartosc4bit & 0x0F];
+            for (int i = 0; i < 8; i++) {
+                Uint8 wartosc4bit = 0;
+                for (int b = 0; b < 4; b++) {
+                    Uint8 bit = (spakowaneBajty[b] >> (7 - i)) & 1;
+                    wartosc4bit |= (bit << b);
+                }
+
+                if (tryb == 1) {
+                    kolor = z4Kdo24K(wartosc4bit);
+                } else if (tryb == 2) {
+                    kolor = z4Sdo24K(wartosc4bit);
+                } else {
+                    kolor = paletaOdczytana[wartosc4bit & 0x0F];
+                }
+
+                setPixel(xBase + i + (szerokosc / 2), y, kolor.r, kolor.g, kolor.b);
             }
-
-            setPixel(x + (szerokosc / 2), y, kolor.r, kolor.g, kolor.b);
         }
     }
 
